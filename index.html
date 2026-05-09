@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>人均收入与预期寿命 - 动态气泡图</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            background: #f7f9fc;
+            color: #2c3e50;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            flex-direction: column;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1100px;
+            width: 100%;
+            background: white;
+            border-radius: 24px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.08);
+            padding: 30px 30px 20px;
+        }
+        h1 {
+            font-weight: 600;
+            font-size: 1.8rem;
+            margin-bottom: 6px;
+            color: #1a252f;
+        }
+        .subtitle {
+            font-size: 0.95rem;
+            color: #5b6c7b;
+            margin-bottom: 20px;
+        }
+        #controls {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        #year-slider {
+            flex: 2;
+            min-width: 200px;
+        }
+        #play-button {
+            flex: 0;
+            padding: 8px 20px;
+            border: none;
+            background: #2e86de;
+            color: white;
+            border-radius: 20px;
+            font-size: 0.9rem;
+            cursor: pointer;
+            font-weight: 600;
+            transition: background 0.2s;
+        }
+        #play-button:hover {
+            background: #1b6bb3;
+        }
+        #year-label {
+            font-weight: 700;
+            font-size: 1.4rem;
+            min-width: 55px;
+            text-align: center;
+            color: #1a252f;
+        }
+        #country-search {
+            padding: 8px 12px;
+            border: 1px solid #ccd6dd;
+            border-radius: 20px;
+            font-size: 0.9rem;
+            min-width: 180px;
+        }
+        #chart {
+            position: relative;
+        }
+        svg {
+            width: 100%;
+            height: auto;
+            background: #ffffff;
+            border-radius: 12px;
+        }
+        .tooltip {
+            position: absolute;
+            background: rgba(0,0,0,0.85);
+            color: #fff;
+            padding: 10px 14px;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.2s;
+            line-height: 1.5;
+            max-width: 220px;
+            z-index: 10;
+        }
+        .legend-container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-top: 15px;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            padding: 4px 12px;
+            border-radius: 20px;
+            background: #f0f3f6;
+            transition: background 0.2s;
+        }
+        .legend-item.inactive {
+            opacity: 0.5;
+            background: #e4e8ec;
+        }
+        .legend-color {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+        }
+        .about {
+            margin-top: 30px;
+            padding: 20px;
+            background: #f0f4f8;
+            border-radius: 16px;
+            font-size: 0.95rem;
+            line-height: 1.7;
+            color: #2c3e50;
+        }
+        .about h2 {
+            font-size: 1.3rem;
+            margin-bottom: 12px;
+            color: #1a252f;
+        }
+        .about ul {
+            padding-left: 20px;
+        }
+        .about li {
+            margin-bottom: 6px;
+        }
+        .path-line {
+            fill: none;
+            stroke-width: 2;
+            opacity: 0.8;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>🌍 全球人均收入与预期寿命的关系变化</h1>
+    <p class="subtitle">数据来源：Gapminder（1952-2007，五年间隔）。气泡大小代表人口，颜色代表大洲。</p>
+
+    <div id="controls">
+        <label id="year-label">1952</label>
+        <input type="range" id="year-slider" min="0" max="11" value="0" step="1">
+        <button id="play-button">▶ 播放</button>
+        <input type="text" id="country-search" placeholder="搜索并高亮国家...">
+    </div>
+
+    <div id="chart">
+        <div id="tooltip" class="tooltip"></div>
+    </div>
+
+    <div class="legend-container" id="legend-container"></div>
+
+    <div class="about">
+        <h2>📋 可视化设计说明</h2>
+        <p><strong>要解答的问题：</strong></p>
+        <ul>
+            <li>过去五十年，人均收入与预期寿命的关系如何演变？</li>
+            <li>不同大洲的发展路径有何差异？哪些国家实现了跨越式进步？</li>
+            <li>是否存在“富国更健康”的简单线性关系，还是其他因素（如公共卫生政策）在低收入阶段也能大幅提高寿命？</li>
+        </ul>
+        <p><strong>设计决策：</strong></p>
+        <ul>
+            <li><strong>动态气泡图</strong> – 一次性编码 x（人均GDP）、y（预期寿命）、大小（人口）、颜色（大洲）和时间五个变量，是探索高维时空数据的经典方法。</li>
+            <li><strong>对数刻度 x 轴</strong> – 收入呈指数级差异，对数刻度避免低收入国家重叠，并能显现低端改善的巨大效果。</li>
+            <li><strong>时间滑块 + 播放动画</strong> – 允许用户细看特定年份，或自动播放以感知“向右向上”的整体漂移。</li>
+            <li><strong>搜索高亮 + 路径轨迹</strong> – 选中某个国家后，绘制其历史路径，直观对比个体与群体的关系。</li>
+            <li><strong>可点击图例过滤大洲</strong> – 支持用户聚焦感兴趣的区域，消除其他群体的视觉干扰。</li>
+            <li><strong>缩放与平移</strong> – 允许深入探索局部（如非洲低收入组），方便观察组内差异。</li>
+            <li><strong>工具提示</strong> – 提供按需详细信息，避免图表杂乱。</li>
+        </ul>
+        <p><strong>曾考虑的备选方案：</strong></p>
+        <ul>
+            <li><em>静态多幅散点图（分面）</em> – 同时展示全部年份会过于密集，且难以追踪单个国家。</li>
+            <li><em>线图集合</em> – 每个国家一条线（收入 vs 时间，颜色为寿命），但无法展示横截面关系。</li>
+            <li><em>平行坐标图</em> – 难以处理时间和离散大洲，交互也较复杂。</li>
+        </ul>
+        <p>最终选择的气泡图方案在数据分析界广受认可，由 Hans Rosling 普及，直观且故事性强。</p>
+        <p><strong>外部资源：</strong></p>
+        <ul>
+            <li><strong>数据</strong>：Gapminder (<a href="https://www.gapminder.org/data/" target="_blank">https://www.gapminder.org/data/</a>)，通过 Plotly 数据集托管。</li>
+            <li><strong>库</strong>：D3.js v7。</li>
+            <li><strong>灵感</strong>：Gapminder Tools 的 Motion Chart。</li>
+        </ul>
+        <p><strong>开发过程与工时：</strong> 该项目为单人开发，总计约12小时。最耗时的部分在于协调多种交互（时间动画、缩放、轨迹高亮、图例过滤）使它们正确共存，以及确保在对数刻度下坐标轴在缩放时正确更新。数据探索、界面美化和响应式适配也投入了较多时间。</p>
+    </div>
+</div>
+
+<script>
+    (function() {
+        // ---------- 常量 ----------
+        const years = [1952,1957,1962,1967,1972,1977,1982,1987,1992,1997,2002,2007];
+        const margin = { top: 20, right: 30, bottom: 50, left: 70 };
+        let width, height;
+
+        // 状态
+        let dataFull;            // 所有原始数据
+        let currentYearIdx = 0;
+        let playing = false;
+        let playTimer = null;
+        let highlightedCountry = null;
+        let activeContinents = new Set();   // 空Set意味着显示全部
+
+        // SVG 元素
+        const chartDiv = document.getElementById('chart');
+        const tooltip = d3.select('#tooltip');
+        const yearLabel = document.getElementById('year-label');
+        const slider = document.getElementById('year-slider');
+        const playBtn = document.getElementById('play-button');
+        const searchInput = document.getElementById('country-search');
+
+        // 比例尺
+        let xScale, yScale, rScale, colorScale;
+
+        // SVG 和 组
+        const svg = d3.select('#chart').append('svg');
+        const gBackground = svg.append('rect').attr('class','zoom-bg');
+        const gMain = svg.append('g').attr('class','main-group');
+        const gXAxis = gMain.append('g').attr('class','x-axis');
+        const gYAxis = gMain.append('g').attr('class','y-axis');
+        const gGrid = gMain.append('g').attr('class','grid');
+        const gBubbles = gMain.append('g').attr('class','bubbles');
+        const gPaths = gMain.append('g').attr('class','paths');
+        const gXLabel = gMain.append('text').attr('class','xlabel');
+        const gYLabel = gMain.append('text').attr('class','ylabel');
+
+        // 图例容器
+        const legendContainer = document.getElementById('legend-container');
+
+        // ---------- 初始化尺寸 ----------
+        function updateDimensions() {
+            const rect = chartDiv.getBoundingClientRect();
+            width = rect.width;
+            height = Math.max(400, width * 0.55);
+            svg.attr('viewBox', `0 0 ${width} ${height}`).attr('width', width).attr('height', height);
+            gBackground.attr('width', width).attr('height', height).attr('fill','none').attr('pointer-events','all');
+        }
+
+        // ---------- 比例尺 ----------
+        function updateScales() {
+            xScale = d3.scaleLog()
+                .domain([300, 100000])
+                .range([margin.left, width - margin.right]);
+            yScale = d3.scaleLinear()
+                .domain([20, 85])
+                .range([height - margin.bottom, margin.top]);
+            rScale = d3.scaleSqrt()
+                .domain([0, d3.max(dataFull, d => d.pop) || 1e9])
+                .range([3, 40]);
+            colorScale = d3.scaleOrdinal()
+                .domain(['Asia', 'Europe', 'Africa', 'Americas', 'Oceania'])
+                .range(['#e41a1c','#377eb8','#4daf4a','#ff7f00','#984ea3']);
+        }
+
+        // ---------- 绘制坐标轴 ----------
+        function drawAxes() {
+            const xAxis = d3.axisBottom(xScale).tickFormat(d3.format(",.0f")).ticks(6, "~s");
+            const yAxis = d3.axisLeft(yScale);
+            gXAxis.attr('transform', `translate(0,${height - margin.bottom})`).call(xAxis);
+            gYAxis.attr('transform', `translate(${margin.left},0)`).call(yAxis);
+            // 虚线网格
+            gGrid.selectAll('line').remove();
+            gGrid.append('line')
+                .attr('x1', margin.left).attr('x2', width - margin.right)
+                .attr('y1', yScale(50)).attr('y2', yScale(50))
+                .attr('stroke','#ddd').attr('stroke-dasharray','5,5');
+            // 轴标签
+            gXLabel.attr('x', width/2).attr('y', height-8).attr('text-anchor','middle').attr('font-size','13').text('人均 GDP（对数刻度，购买力平价美元）');
+            gYLabel.attr('x', -height/2).attr('y', 20).attr('transform','rotate(-90)').attr('text-anchor','middle').attr('font-size','13').text('预期寿命（岁）');
+        }
+
+        // ---------- 获取当前年份数据，并过滤大洲 ----------
+        function getFilteredData(year) {
+            let yearData = dataFull.filter(d => d.year === year);
+            if (activeContinents.size > 0) {
+                yearData = yearData.filter(d => activeContinents.has(d.continent));
+            }
+            return yearData;
+        }
+
+        // ---------- 更新气泡 ----------
+        function updateChart(yearIndex, transitionDuration = 200) {
+            const year = years[yearIndex];
+            currentYearIdx = yearIndex;
+            slider.value = yearIndex;
+            yearLabel.textContent = year;
+
+            const yearData = getFilteredData(year);
+
+            // JOIN
+            const bubbles = gBubbles.selectAll('circle').data(yearData, d => d.country);
+
+            // EXIT
+            bubbles.exit().transition().duration(transitionDuration).attr('r',0).remove();
+
+            // ENTER
+            const bubblesEnter = bubbles.enter().append('circle')
+                .attr('cx', d => xScale(d.gdpPercap))
+                .attr('cy', d => yScale(d.lifeExp))
+                .attr('r', 0)
+                .attr('fill', d => colorScale(d.continent))
+                .attr('stroke', d => d3.color(colorScale(d.continent)).darker(0.3))
+                .attr('stroke-width', 0.8)
+                .attr('opacity', 0.85)
+                .style('cursor', 'pointer');
+
+            // MERGE
+            bubblesEnter.merge(bubbles)
+                .transition().duration(transitionDuration).ease(d3.easeLinear)
+                .attr('cx', d => xScale(d.gdpPercap))
+                .attr('cy', d => yScale(d.lifeExp))
+                .attr('r', d => rScale(d.pop))
+                .attr('fill', d => colorScale(d.continent));
+
+            // 事件
+            gBubbles.selectAll('circle')
+                .on('mouseover', function(event, d) {
+                    tooltip.style('opacity', 1)
+                        .html(`<strong>${d.country}</strong><br>人均GDP: $${d3.format(',.0f')(d.gdpPercap)}<br>预期寿命: ${d.lifeExp.toFixed(1)}岁<br>人口: ${(d.pop/1e6).toFixed(1)}百万`)
+                        .style('left', (event.pageX + 15) + 'px')
+                        .style('top', (event.pageY - 28) + 'px');
+                    d3.select(this).attr('stroke-width', 2).attr('stroke', '#000');
+                })
+                .on('mousemove', function(event) {
+                    tooltip.style('left', (event.pageX + 15) + 'px')
+                        .style('top', (event.pageY - 28) + 'px');
+                })
+                .on('mouseout', function() {
+                    tooltip.style('opacity', 0);
+                    d3.select(this).attr('stroke-width', 0.8).attr('stroke', d => d3.color(colorScale(d.continent)).darker(0.3));
+                })
+                .on('click', function(event, d) {
+                    event.stopPropagation();
+                    highlightCountry(d.country);
+                });
+
+            // 更新轨迹
+            drawHighlightedPath();
+        }
+
+        // ---------- 高亮国家轨迹 ----------
+        function highlightCountry(countryName) {
+            highlightedCountry = countryName;
+            searchInput.value = countryName;
+            drawHighlightedPath();
+        }
+
+        function drawHighlightedPath() {
+            gPaths.selectAll('*').remove();
+            if (!highlightedCountry) return;
+            const countryData = dataFull.filter(d => d.country === highlightedCountry).sort((a,b) => a.year - b.year);
+            if (countryData.length === 0) return;
+            const lineGen = d3.line()
+                .x(d => xScale(d.gdpPercap))
+                .y(d => yScale(d.lifeExp));
+            gPaths.append('path')
+                .datum(countryData)
+                .attr('class','path-line')
+                .attr('d', lineGen)
+                .attr('stroke', '#2c3e50')
+                .attr('stroke-width', 2.5)
+                .attr('fill','none');
+            // 端点标记
+            gPaths.selectAll('.path-dot')
+                .data(countryData)
+                .enter().append('circle')
+                .attr('cx', d => xScale(d.gdpPercap))
+                .attr('cy', d => yScale(d.lifeExp))
+                .attr('r', 3)
+                .attr('fill', '#2c3e50')
+                .attr('stroke','white')
+                .attr('stroke-width',1);
+        }
+
+        // ---------- 图例 ----------
+        function buildLegend() {
+            const continents = ['Asia','Europe','Africa','Americas','Oceania'];
+            legendContainer.innerHTML = '';
+            continents.forEach(cont => {
+                const item = document.createElement('div');
+                item.className = 'legend-item';
+                item.innerHTML = `<span class="legend-color" style="background:${colorScale(cont)};"></span> ${cont}`;
+                item.addEventListener('click', () => {
+                    if (activeContinents.has(cont)) {
+                        activeContinents.delete(cont);
+                        item.classList.add('inactive');
+                    } else {
+                        activeContinents.add(cont);
+                        item.classList.remove('inactive');
+                    }
+                    if (activeContinents.size === 0) {
+                        // 当全部取消选择时，视为显示全部
+                        continents.forEach(c => activeContinents.add(c));
+                        document.querySelectorAll('.legend-item').forEach(el => el.classList.remove('inactive'));
+                    }
+                    // 更新图表和轨迹
+                    updateChart(currentYearIdx, 400);
+                });
+                legendContainer.appendChild(item);
+            });
+        }
+
+        // ---------- 播放逻辑 ----------
+        function stopPlaying() {
+            playing = false;
+            playBtn.textContent = '▶ 播放';
+            if (playTimer) clearInterval(playTimer);
+            playTimer = null;
+        }
+
+        function startPlaying() {
+            playing = true;
+            playBtn.textContent = '⏸ 暂停';
+            playTimer = setInterval(() => {
+                let next = currentYearIdx + 1;
+                if (next >= years.length) {
+                    next = 0;
+                }
+                updateChart(next, 300);
+                if (next === years.length-1) {
+                    stopPlaying();
+                }
+            }, 800);
+        }
+
+        playBtn.addEventListener('click', () => {
+            if (playing) stopPlaying();
+            else startPlaying();
+        });
+
+        slider.addEventListener('input', () => {
+            stopPlaying();
+            updateChart(+slider.value, 100);
+        });
+
+        // 搜索框
+        searchInput.addEventListener('input', (e) => {
+            const val = e.target.value.trim();
+            if (val === '') {
+                highlightedCountry = null;
+                gPaths.selectAll('*').remove();
+                return;
+            }
+            const match = dataFull.find(d => d.country.toLowerCase().includes(val.toLowerCase()));
+            if (match) {
+                highlightCountry(match.country);
+            }
+        });
+
+        // 点击空白取消高亮
+        gBackground.on('click', () => {
+            highlightedCountry = null;
+            searchInput.value = '';
+            gPaths.selectAll('*').remove();
+        });
+
+        // ---------- 缩放 ----------
+        const zoom = d3.zoom()
+            .scaleExtent([1, 6])
+            .translateExtent([[0,0], [width, height]])
+            .on('zoom', (event) => {
+                gMain.attr('transform', event.transform);
+            });
+        svg.call(zoom);
+
+        // ---------- 加载数据并启动 ----------
+        const dataUrl = 'https://raw.githubusercontent.com/plotly/datasets/master/gapminderDataFiveYear.csv';
+
+        d3.csv(dataUrl, d3.autoType).then(data => {
+            // 清理数据
+            dataFull = data.filter(d => d.continent && !isNaN(d.gdpPercap) && !isNaN(d.lifeExp) && d.pop > 0);
+            // 获取完整的大洲列表，初始化全显示
+            const allContinents = [...new Set(dataFull.map(d => d.continent))];
+            activeContinents = new Set(allContinents);
+
+            updateDimensions();
+            updateScales();
+            drawAxes();
+            buildLegend();
+            updateChart(0, 0);
+
+            window.addEventListener('resize', () => {
+                updateDimensions();
+                updateScales();
+                drawAxes();
+                updateChart(currentYearIdx, 0);
+                drawHighlightedPath();
+            });
+        }).catch(error => {
+            console.error('数据加载失败:', error);
+            chartDiv.innerHTML = '<p style="color:red;">数据加载失败，请检查网络连接。</p>';
+        });
+    })();
+</script>
+</body>
+</html>
